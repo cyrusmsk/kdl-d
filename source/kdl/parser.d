@@ -8,12 +8,41 @@ import kdl.value;
 import kdl.number : parseIntegerLiteral;
 
 /**
+ * Decode raw file bytes as UTF-8.
+ *
+ * A leading UTF-8 byte-order mark (`EF BB BF`) is stripped. UTF-16 and UTF-32
+ * inputs are rejected with a `KdlParseException` pointing at the start of the
+ * file, since only UTF-8 is supported.
+ */
+string decodeUtf8Input(in ubyte[] bytes, string filename = null)
+{
+    if (bytes.length >= 4)
+    {
+        const b0 = bytes[0], b1 = bytes[1], b2 = bytes[2], b3 = bytes[3];
+        if ((b0 == 0x00 && b1 == 0x00 && b2 == 0xFE && b3 == 0xFF)
+            || (b0 == 0xFF && b1 == 0xFE && b2 == 0x00 && b3 == 0x00))
+            throw new KdlParseException(Location(filename, 0, 0, 0),
+                "UTF-32 encoded input is not supported; expected UTF-8");
+        if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF))
+            throw new KdlParseException(Location(filename, 0, 0, 0),
+                "UTF-16 encoded input is not supported; expected UTF-8");
+    }
+    string src = cast(string) bytes;
+    if (src.length >= 3 && src[0] == '\xEF' && src[1] == '\xBB' && src[2] == '\xBF')
+        src = src[3 .. $];
+    return src;
+}
+
+/**
  * Parse a KDL v2 source string into a `KdlDocument`.
  *
- * Throws `KdlParseException` on any lexical or syntax error.
+ * Throws `KdlParseException` on any lexical or syntax error. A leading UTF-8
+ * byte-order mark is ignored.
  */
 KdlDocument parseDocument(string src, string filename = null)
 {
+    if (src.length >= 3 && src[0] == '\xEF' && src[1] == '\xBB' && src[2] == '\xBF')
+        src = src[3 .. $];
     Parser p;
     p.tokens = lex(src, filename);
     p.i = 0;

@@ -7,8 +7,33 @@ import std.format : format;
 import std.string : indexOf;
 import std.utf : encode;
 import kdl.lexer : lex, TokenKind;
-import kdl.types : KdlDocument, KdlNode, KdlProperty;
+import kdl.types : KdlDocument, KdlNode, KdlProperty, KdlVersion;
 import kdl.value : KdlValue, KdlValueKind, KdlDecimal, KdlFloatSpecial;
+
+/**
+ * Options that control how a `KdlDocument` is rendered to text.
+ *
+ * The defaults reproduce the canonical form of the official test corpus
+ * byte-for-byte: comments removed, nodes separated by single newlines,
+ * 4-space indents, arguments in declaration order, properties deduplicated
+ * (rightmost wins) and sorted by key, empty children blocks omitted, and no
+ * version marker.
+ */
+struct KdlPrinterSettings
+{
+    /// Indentation unit per nesting level.
+    string indent = "    ";
+    /// Line terminator.
+    string newline = "\n";
+    /// Terminate each node with `;` instead of a bare line break.
+    bool useSemicolons = false;
+    /// Emit a `/- kdl-version N` marker line before the first node.
+    bool printVersionMarker = false;
+    /// Omit children blocks that have no nodes.
+    bool omitEmptyChildren = true;
+    /// Deduplicate properties (rightmost wins) and sort them by key.
+    bool sortProperties = true;
+}
 
 /**
  * Renders a parsed `KdlDocument` back to canonical KDL text, following the
@@ -25,20 +50,71 @@ import kdl.value : KdlValue, KdlValueKind, KdlDecimal, KdlFloatSpecial;
  *
  * The empty document renders as a single newline.
  */
-string kdlToText(in KdlDocument doc)
+string kdlToText(in KdlDocument doc, in KdlPrinterSettings settings = KdlPrinterSettings.init)
 {
     auto buf = appender!string();
+    if (settings.printVersionMarker)
+    {
+        buf.put("/- kdl-version ");
+        buf.put(doc.kdlVersion == KdlVersion.v1 ? "1" : "2");
+        buf.put(settings.newline);
+    }
     foreach (n; doc.nodes)
-        printNode(buf, n, 0);
-    if (!doc.nodes.length)
-        buf.put('\n');
+        printNode(buf, n, 0, settings);
+    if (!doc.nodes.length && !settings.printVersionMarker)
+        buf.put(settings.newline);
     return buf.data;
 }
 
-private void printNode(ref Appender!string buf, in KdlNode n, size_t indent)
+/**
+ * Renders a single node on one line, for embedding inside other text.
+ *
+ * Arguments and properties keep their declaration order (no dedupe/sort);
+ * children render inline as `{ ... }`. The result has no leading or trailing
+ * whitespace.
+ */
+string kdlToInlineText(in KdlNode node)
+{
+    auto buf = appender!string();
+    printNodeInline(buf, node);
+    return buf.data;
+}
+
+private void printNodeInline(ref Appender!string buf, in KdlNode n)
+{
+    if (n.typeAnnotation !is null)
+    {
+        buf.put("(");
+        printBareOrQuoted(buf, n.typeAnnotation);
+        buf.put(")");
+    }
+    printBareOrQuoted(buf, n.name);
+
+    foreach (v; n.arguments)
+    {
+        buf.put(" ");
+        printValue(buf, v);
+    }
+    foreach (p; n.properties)
+    {
+        buf.put(" ");
+        printBareOrQuoted(buf, p.key);
+        buf.put("=");
+        printValue(buf, p.value);
+    }
+    foreach (c; n.children)
+    {
+        buf.put(" { ");
+        printNodeInline(buf, c);
+        buf.put(" }");
+    }
+}
+
+private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
+    in KdlPrinterSettings settings)
 {
     foreach (i; 0 .. indent)
-        buf.put("    ");
+        buf.put(settings.indent);
     if (n.typeAnnotation !is null)
     {
         buf.put("(");
@@ -53,39 +129,56 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent)
         printValue(buf, v);
     }
 
-    KdlProperty[] props;
-    bool[string] seen;
-    foreach_reverse (i; 0 .. n.properties.length)
+    if (settings.sortProperties)
     {
-        string key = n.properties[i].key;
-        if (key !in seen)
+        KdlProperty[] props;
+        bool[string] seen;
+        foreach_reverse (i; 0 .. n.properties.length)
         {
-            props ~= n.properties[i];
-            seen[key] = true;
+            string key = n.properties[i].key;
+            if (key !in seen)
+            {
+                props ~= n.properties[i];
+                seen[key] = true;
+            }
         }
-    }
-    props.sort!((a, b) => a.key < b.key);
-    foreach (p; props)
-    {
-        buf.put(" ");
-        printBareOrQuoted(buf, p.key);
-        buf.put("=");
-        printValue(buf, p.value);
-    }
-
-    if (n.children.length)
-    {
-        buf.put(" {\n");
-        foreach (c; n.children)
-            printNode(buf, c, indent + 1);
-        foreach (i; 0 .. indent)
-            buf.put("    ");
-        buf.put("}\n");
+        props.sort!((a, b) => a.key < b.key);
+        foreach (p; props)
+        {
+            buf.put(" ");
+            printBareOrQuoted(buf, p.key);
+            buf.put("=");
+            printValue(buf, p.value);
+        }
     }
     else
     {
-        buf.put("\n");
+        foreach (p; n.properties)
+        {
+            buf.put(" ");
+            printBareOrQuoted(buf, p.key);
+            buf.put("=");
+            printValue(buf, p.value);
+        }
     }
+
+    if (n.children.length || !settings.omitEmptyChildren)
+    {
+        buf.put(" {");
+        if (n.children.length)
+        {
+            buf.put(settings.newline);
+            foreach (c; n.children)
+                printNode(buf, c, indent + 1, settings);
+            foreach (i; 0 .. indent)
+                buf.put(settings.indent);
+        }
+        buf.put("}");
+    }
+
+    if (settings.useSemicolons)
+        buf.put(";");
+    buf.put(settings.newline);
 }
 
 private void printValue(ref Appender!string buf, in KdlValue v)
@@ -270,4 +363,48 @@ private bool needsUnicodeEscape(dchar c)
         || (c >= 0x2066 && c <= 0x2069)
         || c == 0xFEFF
         || (c >= 0xD800 && c <= 0xDFFF);
+}
+
+version (unittest)
+{
+    unittest
+    {
+        auto doc = KdlDocument.parseString("node 1 { child }");
+        assert(kdlToText(doc) == "node 1 {\n    child\n}\n");
+    }
+
+    unittest
+    {
+        // Default settings reproduce the canonical corpus form.
+        auto doc = KdlDocument.parseString("node x=2 b=1");
+        assert(kdlToText(doc) == "node b=1 x=2\n");
+        assert(kdlToText(doc, KdlPrinterSettings.init) == "node b=1 x=2\n");
+    }
+
+    unittest
+    {
+        auto doc = KdlDocument.parseString("n x=2 b=1");
+        assert(kdlToText(doc, KdlPrinterSettings(useSemicolons: true)) == "n b=1 x=2;\n");
+    }
+
+    unittest
+    {
+        auto doc = KdlDocument.parseString("/- kdl-version 1\nnode");
+        assert(doc.kdlVersion == KdlVersion.v1);
+        assert(kdlToText(doc, KdlPrinterSettings(printVersionMarker: true))
+            == "/- kdl-version 1\nnode\n");
+    }
+
+    unittest
+    {
+        auto doc = KdlDocument.parseString("node {}");
+        assert(kdlToText(doc) == "node\n");
+        assert(kdlToText(doc, KdlPrinterSettings(omitEmptyChildren: false)) == "node {}\n");
+    }
+
+    unittest
+    {
+        auto doc = KdlDocument.parseString("node 1 p=2 { child 3 }");
+        assert(kdlToInlineText(doc.nodes[0]) == "node 1 p=2 { child 3 }");
+    }
 }

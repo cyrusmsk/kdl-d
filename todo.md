@@ -14,19 +14,19 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 
 ---
 
-## Phase 1 — Core KDL v2 parser + printer (definition of done: all 338 tests pass)
+## Phase 1 — Core KDL v2 parser + printer ✅ DONE (338/338 corpus tests pass)
 
-- [ ] P1.1 Package scaffolding
+- [x] P1.1 Package scaffolding
   - [x] Convert `dub.json` to a library with `library`/`app`/`unittest` configurations
   - [x] Create `source/kdl/` + umbrella `package.d` re-exporting core modules
   - [x] `source/app.d` demo CLI (parses a file, prints pretty KDL)
-- [ ] P1.2 Core types
-  - [ ] `errors.d`: `KdlParseException : Exception` w/ `Location` (file, line, column, offset)
-  - [ ] `types.d`: `KdlDocument`, `KdlNode`, `KdlProperty`, `Location`, `KdlVersion` (structs)
-  - [ ] `value.d`: `KdlValue` tagged struct — kinds `null_|boolean|integer|floating|string` + optional `(type)` annotation
-  - [ ] `number.d`: integer via `std.bigint.BigInt` (dec/hex via ctor; `0b`/`0o` manual accumulation); `KdlDecimal { special, negative, digits, exp10, fromScientific }`; parse + format
-  - [ ] `identifier.d`: identifier-char / whitespace / newline classification; `isValidBareIdentifier` (+ keyword disambiguation)
-- [ ] P1.3 Lexer (`lexer.d`)
+- [x] P1.2 Core types
+  - [x] `errors.d`: `KdlParseException : Exception` w/ `Location` (file, line, column, offset)
+  - [x] `types.d`: `KdlDocument`, `KdlNode`, `KdlProperty`, `Location`, `KdlVersion` (structs)
+  - [x] `value.d`: `KdlValue` tagged struct — kinds `null_|boolean|integer|floating|string` + optional `(type)` annotation
+  - [x] `number.d`: integer via `std.bigint.BigInt` (dec/hex via ctor; `0b`/`0o` manual accumulation); `KdlDecimal { special, negative, mantissa, hasExponent, exponent }`; parse + format
+  - [x] `identifier.d`: identifier-char / whitespace / newline classification; `isValidBareIdentifier` (+ keyword disambiguation)
+- [x] P1.3 Lexer (`lexer.d`)
   - [x] Byte-based scanner → materialized `Token[]` (random access for parser `peek(n)`)
   - [x] Swallow non-newline whitespace, `//` comments, nested `/* */`, `\` line continuations
   - [x] Emit `Newline` tokens; `Slashdash` token consumes its own trailing whitespace/comments/newlines
@@ -35,29 +35,33 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
   - [x] Identifier scanning + disallowed keywords (`true/false/null/inf/-inf/nan` bare → error in v2)
   - [x] Number scanning per v2 ABNF (sign, `.`, exponent, `_` separators, `0x/0o/0b`), number-followed-by-ident-char rejection
   - [x] `#true/#false/#null/#inf/#-inf/#nan` keyword tokens; `( ) { } = ;` tokens; `eof`
-- [ ] P1.4 Parser (`parser.d`)
+- [x] P1.4 Parser (`parser.d`)
   - [x] Recursive descent over token array; `document → nodes`
   - [x] `node`: optional `(type)`, name, args/props loop, children block, node-terminator enforcement (`newline|;|eof|}`)
   - [x] Property vs argument disambiguation (identifier followed by `=`)
   - [x] Slashdash skipping for node / arg / prop / children block; single real children block (2nd → error)
   - [x] Value parsing: `type?` + string/number/keyword; slashdash-after-type → error
   - [x] Errors → `KdlParseException` with position
-- [ ] P1.5 Printer (`printer.d`) — implements test-suite translation rules
+- [x] P1.5 Printer (`printer.d`) — implements test-suite translation rules
   - [x] Comments removed, empty lines removed, trailing newline (even for empty docs), 4-space indents
   - [x] Props deduped (rightmost wins) + alphabetized + `key=value`
   - [x] Args in order; identifiers unquoted unless they must be; strings re-escaped as plain quoted
   - [x] Ints → decimal; floats → preserved E-notation (`1.0e-10`→`1.0E-10`, `1e10`→`1E+10`) or plain form (`0.0`, `11.0`)
   - [x] `(type)` annotations preserved (node, arg, prop)
-- [ ] P1.6 Test runner + green
-  - [ ] `test/official_test_runner.d`: walk corpus; `*_fail` must throw; others round-trip byte-identical to `expected_kdl/`
-  - [ ] Run `dub test`; get all 338 passing
+- [x] P1.6 Test runner + green
+  - [x] `test/official_test_runner.d`: walk corpus; `*_fail` must throw; others round-trip byte-identical to `expected_kdl/`
+  - [x] Run `dub test`; get all 338 passing
 
-## Phase 2 — Public API polish
-- [ ] P2.1 `KdlDocument.parseString`, `parseFile`, `tryParse`; parse from file/stream
-- [ ] P2.2 Version-marker (`/- kdl-version N`) + BOM handling in lexer/parser
-- [ ] P2.3 DOM convenience: `getProperty(key)` (rightmost), `hasProperty`, typed accessors on `KdlValue` (asString/asLong/asDouble/asBool)
-- [ ] P2.4 DOM mutation/builders + `clone`; struct `opEquals`/`toString`
-- [ ] P2.5 `inline`/`toKdlString` printer variant; `KdlPrinterSettings` (indent width, semicolons, etc.)
+## Phase 2 — Public API polish ✅ DONE
+- [x] P2.1 `KdlDocument.parseString`, `parseFile`, `tryParseString`, `tryParseFile`; public `KdlParseResult { doc, error, isSuccess }`
+- [x] P2.2 UTF-8 BOM stripping in `parseDocument`/`decodeUtf8Input`; UTF-16/32 rejection; version marker already handled (`tryVersionMarker` → `doc.kdlVersion`)
+- [x] P2.3 DOM convenience: `getProperty` (rightmost) / `hasProperty`; `KdlValue` typed accessors returning `Nullable!T` (`asBool/asLong/asDouble/asBigInt/asString`) + `isX` helpers; `KdlDecimal.toDouble` (strtod-based saturation)
+- [x] P2.4 DOM mutation/builders: `KdlNode` ctors + `addArgument`/`addProperty`/`addChild`; `KdlDocument.addNode`; deep-copy `dup()`; structural `opEquals`
+- [x] P2.5 `KdlPrinterSettings` (indent/newline/useSemicolons/printVersionMarker/omitEmptyChildren/sortProperties); `kdlToText(doc, settings)` defaults byte-identical to corpus; `kdlToInlineText(node)`
+
+> Note: LDC's `-unittest` runtime skips `main` when any `unittest` blocks exist, so
+> `test/official_test_runner.d` runs the corpus from both `main` and a `unittest`
+> block; `dub test` = unit tests + all 338 corpus cases.
 
 ## Phase 3 — `kdl-query` sub-package (QUERY-SPEC.md)
 - [ ] P3.1 Dub sub-package `kdl-query/` (`dub.json`, `source/kdlquery/`); root `dub.json` lists `subPackages`
@@ -85,6 +89,7 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 - [ ] P6.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
 - [ ] P6.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
 - [ ] P6.4 `static if` fast-path char skipping (`skipChar(bool could_be_eol)` pattern); profile before/after
+- [ ] P6.5 Compare the performance agains C# and Rust implementations from other_implementations
 
 ---
 

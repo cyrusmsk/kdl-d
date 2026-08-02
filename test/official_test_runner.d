@@ -17,7 +17,11 @@ import kdl.printer : kdlToText;
 /// Every input that has a corresponding `expected_kdl/<name>.kdl` must parse
 /// successfully and pretty-print byte-identically to that file. Every input
 /// without one (the `*_fail.kdl` cases) must be rejected with a parse error.
-int main()
+///
+/// Called both from `main` and from a `unittest` block, because LDC's
+/// `-unittest` runtime skips `main` when any `unittest` blocks are compiled in.
+/// Returns 0 when the whole corpus passes, non-zero otherwise.
+int runCorpus()
 {
     string corpusDir = dirName(__FILE_FULL_PATH__) ~ "/test_cases";
     string inputDir = buildPath(corpusDir, "input");
@@ -91,6 +95,20 @@ int main()
     writeln(failed ? text("FAILED ", failed, " of ", inputs.length, " test cases")
                    : text("PASSED all ", inputs.length, " test cases"));
     return failed ? 1 : 0;
+}
+
+version (unittest)
+{
+    // The `-unittest` runtime does not call `main`, so run the corpus here too.
+    unittest
+    {
+        assert(runCorpus() == 0);
+    }
+}
+
+int main()
+{
+    return runCorpus();
 }
 
 private string escape(string s)
