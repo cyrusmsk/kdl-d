@@ -1,0 +1,94 @@
+# KDL-D Roadmap & Task List
+
+D parser for KDL (https://kdl.dev). KDL v2 first, then optional sub-packages for
+Query and Schema, then v1 support, then performance.
+
+Corpus: `specification/kdl/tests/test_cases` — 338 inputs = 243 round-trip
+(`expected_kdl/<name>.kdl`) + 95 must-fail (`*_fail.kdl`). Exact-string
+pretty-printer round-trip is the conformance test.
+
+Toolchain: dub + ldc2 (LDC at /Users/cyrus_msk/Documents/Files/Software/ldc-osx-arm64).
+Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
+`KdlDecimal` for floats) — required by corpus (`0xABCDEF0123456789abcdef`,
+`1.23E-1000`).
+
+---
+
+## Phase 1 — Core KDL v2 parser + printer (definition of done: all 338 tests pass)
+
+- [ ] P1.1 Package scaffolding
+  - [x] Convert `dub.json` to a library with `library`/`app`/`unittest` configurations
+  - [x] Create `source/kdl/` + umbrella `package.d` re-exporting core modules
+  - [x] `source/app.d` demo CLI (parses a file, prints pretty KDL)
+- [ ] P1.2 Core types
+  - [ ] `errors.d`: `KdlParseException : Exception` w/ `Location` (file, line, column, offset)
+  - [ ] `types.d`: `KdlDocument`, `KdlNode`, `KdlProperty`, `Location`, `KdlVersion` (structs)
+  - [ ] `value.d`: `KdlValue` tagged struct — kinds `null_|boolean|integer|floating|string` + optional `(type)` annotation
+  - [ ] `number.d`: integer via `std.bigint.BigInt` (dec/hex via ctor; `0b`/`0o` manual accumulation); `KdlDecimal { special, negative, digits, exp10, fromScientific }`; parse + format
+  - [ ] `identifier.d`: identifier-char / whitespace / newline classification; `isValidBareIdentifier` (+ keyword disambiguation)
+- [ ] P1.3 Lexer (`lexer.d`)
+  - [x] Byte-based scanner → materialized `Token[]` (random access for parser `peek(n)`)
+  - [x] Swallow non-newline whitespace, `//` comments, nested `/* */`, `\` line continuations
+  - [x] Emit `Newline` tokens; `Slashdash` token consumes its own trailing whitespace/comments/newlines
+  - [x] Quoted strings + escapes (`\n \r \t \\ \" \b \f \s`, `\u{1..6 hex}`, `\` whitespace-escapes)
+  - [x] `"""` multiline strings with dedent-by-closing-line-prefix; `#`-hashed raw strings (single + multi-line)
+  - [x] Identifier scanning + disallowed keywords (`true/false/null/inf/-inf/nan` bare → error in v2)
+  - [x] Number scanning per v2 ABNF (sign, `.`, exponent, `_` separators, `0x/0o/0b`), number-followed-by-ident-char rejection
+  - [x] `#true/#false/#null/#inf/#-inf/#nan` keyword tokens; `( ) { } = ;` tokens; `eof`
+- [ ] P1.4 Parser (`parser.d`)
+  - [x] Recursive descent over token array; `document → nodes`
+  - [x] `node`: optional `(type)`, name, args/props loop, children block, node-terminator enforcement (`newline|;|eof|}`)
+  - [x] Property vs argument disambiguation (identifier followed by `=`)
+  - [x] Slashdash skipping for node / arg / prop / children block; single real children block (2nd → error)
+  - [x] Value parsing: `type?` + string/number/keyword; slashdash-after-type → error
+  - [x] Errors → `KdlParseException` with position
+- [ ] P1.5 Printer (`printer.d`) — implements test-suite translation rules
+  - [x] Comments removed, empty lines removed, trailing newline (even for empty docs), 4-space indents
+  - [x] Props deduped (rightmost wins) + alphabetized + `key=value`
+  - [x] Args in order; identifiers unquoted unless they must be; strings re-escaped as plain quoted
+  - [x] Ints → decimal; floats → preserved E-notation (`1.0e-10`→`1.0E-10`, `1e10`→`1E+10`) or plain form (`0.0`, `11.0`)
+  - [x] `(type)` annotations preserved (node, arg, prop)
+- [ ] P1.6 Test runner + green
+  - [ ] `test/official_test_runner.d`: walk corpus; `*_fail` must throw; others round-trip byte-identical to `expected_kdl/`
+  - [ ] Run `dub test`; get all 338 passing
+
+## Phase 2 — Public API polish
+- [ ] P2.1 `KdlDocument.parseString`, `parseFile`, `tryParse`; parse from file/stream
+- [ ] P2.2 Version-marker (`/- kdl-version N`) + BOM handling in lexer/parser
+- [ ] P2.3 DOM convenience: `getProperty(key)` (rightmost), `hasProperty`, typed accessors on `KdlValue` (asString/asLong/asDouble/asBool)
+- [ ] P2.4 DOM mutation/builders + `clone`; struct `opEquals`/`toString`
+- [ ] P2.5 `inline`/`toKdlString` printer variant; `KdlPrinterSettings` (indent width, semicolons, etc.)
+
+## Phase 3 — `kdl-query` sub-package (QUERY-SPEC.md)
+- [ ] P3.1 Dub sub-package `kdl-query/` (`dub.json`, `source/kdlquery/`); root `dub.json` lists `subPackages`
+- [ ] P3.2 Query AST: selectors, segments, operators (`> >> + ++`), matchers, accessors (name/val/prop/values/props/tag)
+- [ ] P3.3 Query lexer + recursive-descent parser → AST; `KdlQueryException`
+- [ ] P3.4 Evaluator over `KdlDocument`/`KdlNode`; comparisons (`= != > < >= <= ^= $= *=`)
+- [ ] P3.5 Tests (example queries from QUERY-SPEC.md)
+
+## Phase 4 — `kdl-schema` sub-package (SCHEMA-SPEC.md)
+- [ ] P4.1 Dub sub-package `kdl-schema/` depending on root + `kdl-query`
+- [ ] P4.2 Schema data model: document/info/node/prop/value/children/tag/definitions + validations
+- [ ] P4.3 Schema parser (KDL document → schema model)
+- [ ] P4.4 Validator engine: rules (required, enum, type, format, modulo, min/max, pattern, ref)
+- [ ] P4.5 `ValidationResult`/`ValidationError`; `ref` resolution via query (circular-ref detection)
+- [ ] P4.6 Tests (examples from SCHEMA-SPEC.md)
+
+## Phase 5 — KDL v1 support
+- [ ] P5.1 v1 lexer differences: bare `true/false/null/inf/nan` keywords; no `#` keywords; no `_` in numbers; no `"""`; v1 newline/whitespace sets
+- [ ] P5.2 v1 parser differences (per SPEC_v1.md + kdl4j Kdl1Parser notes)
+- [ ] P5.3 Version selection: explicit + `/- kdl-version N` marker + hybrid auto-detect (try v2, fall back v1)
+- [ ] P5.4 v1 printer mode (`true`/`false`/`null`, etc.)
+
+## Phase 6 — Performance
+- [ ] P6.1 Benchmark harness against `specification/kdl/tests/benchmarks/`
+- [ ] P6.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
+- [ ] P6.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
+- [ ] P6.4 `static if` fast-path char skipping (`skipChar(bool could_be_eol)` pattern); profile before/after
+
+---
+
+## Cross-cutting
+- [ ] `.editorconfig` (LF, tabs, UTF-8) matching D community standard
+- [ ] CI workflow (`dub test` on ldc/dmd matrix) once repo is a git repo
+- [ ] README with usage + feature matrix (core/query/schema/v1/v2)

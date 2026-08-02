@@ -1,0 +1,39 @@
+{
+	"description": "D parser for KDL",
+	"license": "MIT",
+	"authors": [
+		"Sergei Giniatulin"
+	],
+	"copyright": "Copyright © 2026, Sergei Giniatulin",
+	"name": "kdl-d",
+	"targetType": "library",
+	"sourcePaths": [
+		"source"
+	],
+	"configurations": [
+		{
+			"name": "library",
+			"targetType": "library",
+			"sourcePaths": [
+				"source"
+			]
+		},
+		{
+			"name": "app",
+			"targetType": "executable",
+			"sourcePaths": [
+				"source"
+			],
+			"mainSourceFile": "source/app.d"
+		},
+		{
+			"name": "unittest",
+			"targetType": "executable",
+			"sourcePaths": [
+				"source",
+				"test"
+			],
+			"mainSourceFile": "test/official_test_runner.d"
+		}
+	]
+}
