@@ -181,11 +181,17 @@ private struct Parser
             Token t = peek();
             if (t.kind == TokenKind.slashdash)
             {
+                size_t save = i;
                 advance();
                 skipNodeSpace();
                 if (peek().kind == TokenKind.lbrace)
-                    parseChildren();
-                else if (isValueStart(peek()))
+                {
+                    // A slashdashed children block ends the entries; let
+                    // parseTrailingChildren handle it (and any that follow).
+                    i = save;
+                    break;
+                }
+                if (isValueStart(peek()))
                     parseEntry(null, true);
                 else
                     fail("expected a value or children block after '/-'");

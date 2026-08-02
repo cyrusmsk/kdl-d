@@ -39,7 +39,7 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent)
 {
     foreach (i; 0 .. indent)
         buf.put("    ");
-    if (n.typeAnnotation.length)
+    if (n.typeAnnotation !is null)
     {
         buf.put("(");
         printBareOrQuoted(buf, n.typeAnnotation);
@@ -90,7 +90,7 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent)
 
 private void printValue(ref Appender!string buf, in KdlValue v)
 {
-    if (v.typeAnnotation.length)
+    if (v.typeAnnotation !is null)
     {
         buf.put("(");
         printBareOrQuoted(buf, v.typeAnnotation);

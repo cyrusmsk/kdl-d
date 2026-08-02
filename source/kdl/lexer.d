@@ -458,6 +458,8 @@ private struct Lexer
         if (peek() == '/' && peekAt(1) == '/')
         {
             commentToken(t);
+            if (!atEnd() && isNewlineByte(peek()))
+                consumeNewline();
             t.kind = TokenKind.escline;
             t.end = pos;
             return;
@@ -535,6 +537,8 @@ private struct Lexer
         }
         t.kind = TokenKind.string;
         t.text = toUTF8(value.data);
+        if (t.text is null)
+            t.text = "";
         t.end = pos;
     }
 
@@ -764,6 +768,8 @@ private struct Lexer
         }
         t.kind = TokenKind.string;
         t.text = resolveStringEscapes(body.data);
+        if (t.text is null)
+            t.text = "";
         t.end = pos;
     }
 
@@ -1206,14 +1212,8 @@ private struct Lexer
                 {
                     advance(); // sign
                     advance(); // dot
-                    if (!atEnd())
-                    {
-                        dchar d = peekDchar();
-                        if (isDigit(d))
-                            throwError("invalid identifier: digit after '.'");
-                        if (!isIdentifierChar(d))
-                            throwError("invalid identifier");
-                    }
+                    if (!atEnd() && isDigit(peekDchar()))
+                        throwError("invalid identifier: digit after '.'");
                     while (!atEnd())
                     {
                         dchar d = peekDchar();
