@@ -63,12 +63,15 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 > `test/official_test_runner.d` runs the corpus from both `main` and a `unittest`
 > block; `dub test` = unit tests + all 338 corpus cases.
 
-## Phase 3 — `kdl-query` sub-package (QUERY-SPEC.md)
-- [ ] P3.1 Dub sub-package `kdl-query/` (`dub.json`, `source/kdlquery/`); root `dub.json` lists `subPackages`
-- [ ] P3.2 Query AST: selectors, segments, operators (`> >> + ++`), matchers, accessors (name/val/prop/values/props/tag)
-- [ ] P3.3 Query lexer + recursive-descent parser → AST; `KdlQueryException`
-- [ ] P3.4 Evaluator over `KdlDocument`/`KdlNode`; comparisons (`= != > < >= <= ^= $= *=`)
-- [ ] P3.5 Tests (example queries from QUERY-SPEC.md)
+## Phase 3 — `kdl-query` sub-package ✅ DONE
+- [x] P3.1 Dub sub-package `kdl-query/` (`dub.json`, modules under `source/kdl/query/`); root `dub.json` lists `subPackages`
+- [x] P3.2 Query AST (`types.d`): tagged structs — `KqlQuery`/`KqlSelector`/`KqlMatcherGroup`/`KqlAccessorMatcher`/`KqlAccessor`; enums `KqlCombinator` (`> >> + ++`), `KqlAccessorKind` (name/val/prop/bareProp/values/props/tag), `KqlOperator` (`= != > < >= <= ^= $= *=`)
+- [x] P3.3 Query parser (`parser.d`): recursive descent; `KqlParseException` (Location); `parseQuery`/`tryParseQuery`; `top()` only as first matcher; RHS = KDL literal or `(type)`
+- [x] P3.4 Evaluator (`evaluator.d`): `query(doc, q)` / `query(doc, string)`; document order + dedupe (kdl-rs style, pointer identity); top() anchored at document; exact numeric comparison via `compareKdlNumbers`
+- [x] P3.5 Tests: QUERY-SPEC.md example document + combinators/accessors/operators/type matchers/`||` dedupe; `cd kdl-query && dub test` green
+
+> Core addition: `compareKdlNumbers` (exact, arbitrary-exponent, ±inf aware) in `source/kdl/number.d`.
+> Query value semantics: broad-kind strict ("1" != 1), but int/float compare numerically, type annotations ignored in `=` (use `= (foo)`); ordering on numbers (incl. `#inf`/`#-inf`, `#nan` unordered) and strings.
 
 ## Phase 4 — `kdl-schema` sub-package (SCHEMA-SPEC.md)
 - [ ] P4.1 Dub sub-package `kdl-schema/` depending on root + `kdl-query`

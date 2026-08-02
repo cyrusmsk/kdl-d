@@ -20,6 +20,10 @@ docs.json
 __dummy.html
 docs/
 
+# Build artifacts
+/kdl-d
+kdl-query/kdl-query-test-library
+
 # Code coverage
 *.lst
 

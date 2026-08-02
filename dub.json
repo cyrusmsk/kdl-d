@@ -6,6 +6,9 @@
 	],
 	"copyright": "Copyright © 2026, Sergei Giniatulin",
 	"name": "kdl-d",
+	"subPackages": [
+		"kdl-query"
+	],
 	"targetType": "library",
 	"sourcePaths": [
 		"source"
