@@ -74,12 +74,12 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 > Query value semantics: broad-kind strict ("1" != 1), but int/float compare numerically, type annotations ignored in `=` (use `= (foo)`); ordering on numbers (incl. `#inf`/`#-inf`, `#nan` unordered) and strings.
 
 ## Phase 4 — `kdl-schema` sub-package (SCHEMA-SPEC.md)
-- [ ] P4.1 Dub sub-package `kdl-schema/` depending on root + `kdl-query`
-- [ ] P4.2 Schema data model: document/info/node/prop/value/children/tag/definitions + validations
-- [ ] P4.3 Schema parser (KDL document → schema model)
-- [ ] P4.4 Validator engine: rules (required, enum, type, format, modulo, min/max, pattern, ref)
-- [ ] P4.5 `ValidationResult`/`ValidationError`; `ref` resolution via query (circular-ref detection)
-- [ ] P4.6 Tests (examples from SCHEMA-SPEC.md)
+- [x] P4.1 Dub sub-package `kdl-schema/` depending on root + `kdl-query`
+- [x] P4.2 Schema data model: document/info/node/prop/value/children/tag/definitions + validations
+- [x] P4.3 Schema parser (KDL document → schema model)
+- [x] P4.4 Validator engine: rules (required, enum, type, format, modulo, min/max, pattern, ref)
+- [x] P4.5 `ValidationResult`/`ValidationError`; `ref` resolution via query (circular-ref detection)
+- [x] P4.6 Tests (examples from SCHEMA-SPEC.md)
 
 ## Phase 5 — KDL v1 support
 - [ ] P5.1 v1 lexer differences: bare `true/false/null/inf/nan` keywords; no `#` keywords; no `_` in numbers; no `"""`; v1 newline/whitespace sets
@@ -87,12 +87,17 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 - [ ] P5.3 Version selection: explicit + `/- kdl-version N` marker + hybrid auto-detect (try v2, fall back v1)
 - [ ] P5.4 v1 printer mode (`true`/`false`/`null`, etc.)
 
-## Phase 6 — Performance
-- [ ] P6.1 Benchmark harness against `specification/kdl/tests/benchmarks/`
-- [ ] P6.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
-- [ ] P6.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
-- [ ] P6.4 `static if` fast-path char skipping (`skipChar(bool could_be_eol)` pattern); profile before/after
-- [ ] P6.5 Compare the performance agains C# and Rust implementations from other_implementations
+## Phase 6 — KDL-test check
+- [ ] P6.1 Implement app.d to do what kdl-test is required (the description is in other_implementations/kdl-test-source/Readme.md)
+- [ ] P6.2 Run kdl-test binary with prepared kdl-d decoder application to test JSON outputs
+
+
+## Phase 7 — Performance
+- [ ] P7.1 Benchmark harness against `specification/kdl/tests/benchmarks/`
+- [ ] P7.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
+- [ ] P7.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
+- [ ] P7.4 `static if` fast-path char skipping (`skipChar(bool could_be_eol)` pattern); profile before/after
+- [ ] P7.5 Compare the performance agains C# and Rust implementations from other_implementations
 
 ---
 

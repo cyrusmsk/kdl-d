@@ -325,7 +325,7 @@ private static bool isNumeric(const KdlValue v)
 /// Value equality per the query spec: the broad type must match ("1" is never
 /// coerced to 1), but integers and floats compare numerically, and type
 /// annotations are ignored (test them with `= (foo)`).
-private bool valuesEqual(const KdlValue a, const KdlValue b)
+bool valuesEqual(const KdlValue a, const KdlValue b)
 {
     if (a.kind == KdlValueKind.null_ && b.kind == KdlValueKind.null_)
         return true;

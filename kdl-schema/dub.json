@@ -1,0 +1,21 @@
+{
+	"name": "kdl-schema",
+	"description": "KDL Schema for kdl-d",
+	"license": "MIT",
+	"authors": [
+		"Sergei Giniatulin"
+	],
+	"copyright": "Copyright © 2026, Sergei Giniatulin",
+	"targetType": "library",
+	"sourcePaths": [
+		"source"
+	],
+	"dependencies": {
+		"kdl-d": {
+			"path": "../"
+		},
+		"kdl-query": {
+			"path": "../kdl-query"
+		}
+	}
+}
