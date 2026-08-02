@@ -22,3 +22,7 @@ docs/
 
 # Code coverage
 *.lst
+
+# Reference material, not part of the library
+specification/
+other_implementations/
