@@ -37,35 +37,68 @@ struct KdlDocument
      * Parse a KDL source string. Throws `KdlParseException` on error.
      *
      * `filename` is stored on the document and reported in error locations.
-     * A leading UTF-8 byte-order mark is ignored.
+     * A leading UTF-8 byte-order mark is ignored. The `version_` parameter
+     * selects the language version's rules (default: v2).
      */
-    static KdlDocument parseString(string src, string filename = null)
+    static KdlDocument parseString(string src, string filename = null,
+        KdlVersion version_ = KdlVersion.v2)
     {
         import kdl.parser : parseDocument;
-        return parseDocument(src, filename);
+        return parseDocument(src, filename, version_);
+    }
+
+    /// Parse a source string, auto-selecting the version (marker, else
+    /// try-v2-then-v1). See `parseDocumentAuto`.
+    static KdlDocument parseStringAuto(string src, string filename = null)
+    {
+        import kdl.parser : parseDocumentAuto;
+        return parseDocumentAuto(src, filename);
     }
 
     /**
      * Read and parse a KDL file. Throws `KdlParseException` on error.
      *
      * The file must be UTF-8; UTF-16/UTF-32 encodings are rejected with a
-     * clear error. A leading UTF-8 byte-order mark is ignored.
+     * clear error. A leading UTF-8 byte-order mark is ignored. The
+     * `version_` parameter selects the language version's rules (v2 default).
      */
-    static KdlDocument parseFile(string path)
+    static KdlDocument parseFile(string path,
+        KdlVersion version_ = KdlVersion.v2)
     {
         import std.file : read;
         import kdl.parser : decodeUtf8Input;
-        return parseString(decodeUtf8Input(cast(ubyte[]) read(path)), path);
+        return parseString(decodeUtf8Input(cast(ubyte[]) read(path)), path,
+            version_);
+    }
+
+    /// Read and parse a file with automatic version selection.
+    static KdlDocument parseFileAuto(string path)
+    {
+        import std.file : read;
+        import kdl.parser : decodeUtf8Input;
+        return parseStringAuto(decodeUtf8Input(cast(ubyte[]) read(path)), path);
     }
 
     /**
      * Non-throwing variant of `parseString`.
      */
-    static KdlParseResult tryParseString(string src, string filename = null)
+    static KdlParseResult tryParseString(string src, string filename = null,
+        KdlVersion version_ = KdlVersion.v2)
     {
         KdlParseResult r;
         try
-            r.doc = parseString(src, filename);
+            r.doc = parseString(src, filename, version_);
+        catch (KdlParseException e)
+            r.error = e;
+        return r;
+    }
+
+    /// Non-throwing variant of `parseStringAuto`.
+    static KdlParseResult tryParseStringAuto(string src, string filename = null)
+    {
+        KdlParseResult r;
+        try
+            r.doc = parseStringAuto(src, filename);
         catch (KdlParseException e)
             r.error = e;
         return r;
@@ -74,11 +107,23 @@ struct KdlDocument
     /**
      * Non-throwing variant of `parseFile`.
      */
-    static KdlParseResult tryParseFile(string path)
+    static KdlParseResult tryParseFile(string path,
+        KdlVersion version_ = KdlVersion.v2)
     {
         KdlParseResult r;
         try
-            r.doc = parseFile(path);
+            r.doc = parseFile(path, version_);
+        catch (KdlParseException e)
+            r.error = e;
+        return r;
+    }
+
+    /// Non-throwing variant of `parseFileAuto`.
+    static KdlParseResult tryParseFileAuto(string path)
+    {
+        KdlParseResult r;
+        try
+            r.doc = parseFileAuto(path);
         catch (KdlParseException e)
             r.error = e;
         return r;

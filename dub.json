@@ -8,7 +8,8 @@
 	"name": "kdl-d",
 	"subPackages": [
 		"kdl-query",
-		"kdl-schema"
+		"kdl-schema",
+		"kdl-decoder"
 	],
 	"targetType": "library",
 	"sourcePaths": [

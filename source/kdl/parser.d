@@ -1,6 +1,7 @@
 module kdl.parser;
 
 import std.bigint : BigInt;
+import std.typecons : Nullable;
 import kdl.errors;
 import kdl.lexer;
 import kdl.types;
@@ -34,19 +35,22 @@ string decodeUtf8Input(in ubyte[] bytes, string filename = null)
 }
 
 /**
- * Parse a KDL v2 source string into a `KdlDocument`.
+ * Parse a KDL source string into a `KdlDocument`.
  *
- * Throws `KdlParseException` on any lexical or syntax error. A leading UTF-8
- * byte-order mark is ignored.
+ * The `version_` parameter selects the KDL language version's lexical and
+ * syntactic rules (see `KdlVersion`). Throws `KdlParseException` on any
+ * lexical or syntax error. A leading UTF-8 byte-order mark is ignored.
  */
-KdlDocument parseDocument(string src, string filename = null)
+KdlDocument parseDocument(string src, string filename = null,
+    KdlVersion version_ = KdlVersion.v2)
 {
     if (src.length >= 3 && src[0] == '\xEF' && src[1] == '\xBB' && src[2] == '\xBF')
         src = src[3 .. $];
     Parser p;
-    p.tokens = lex(src, filename);
+    p.tokens = lex(src, filename, version_);
     p.i = 0;
     p.doc.filename = filename;
+    p.doc.kdlVersion = version_;
 
     if (p.peek().kind == TokenKind.slashdash)
         p.tryVersionMarker();
@@ -55,6 +59,90 @@ KdlDocument parseDocument(string src, string filename = null)
     if (p.peek().kind != TokenKind.eof)
         p.fail("expected end of document");
     return p.doc;
+}
+
+/**
+ * Detect a leading `/- kdl-version 1|2` document marker.
+ *
+ * Returns a filled `Nullable` only when the first non-trivia of the document
+ * is exactly such a marker (comments, whitespace and newlines may precede it).
+ * Returns an empty `Nullable` when there is no marker or when the source
+ * cannot even be lexed (the caller then falls back to trial parsing).
+ */
+Nullable!KdlVersion detectVersionMarker(string src)
+{
+    Nullable!KdlVersion result;
+
+    Token[] toks = lexPrefix(src);
+    size_t i = 0;
+    while (i < toks.length && (toks[i].kind == TokenKind.whitespace
+        || toks[i].kind == TokenKind.newline || toks[i].kind == TokenKind.comment))
+        i++;
+    // slashdash node-space* 'kdl-version' node-space+ ('1'|'2') node-space*
+    // terminator. Note the `slashdash` token itself consumes its trailing
+    // node-space, so skip node-space tokens explicitly between the parts.
+    size_t skipNodeSpace(size_t k)
+    {
+        while (k < toks.length && (toks[k].kind == TokenKind.whitespace
+            || toks[k].kind == TokenKind.escline))
+            k++;
+        return k;
+    }
+
+    if (i >= toks.length || toks[i].kind != TokenKind.slashdash)
+        return result;
+    size_t a = skipNodeSpace(i + 1);
+    if (a >= toks.length || toks[a].kind != TokenKind.identifier
+        || toks[a].text != "kdl-version")
+        return result;
+    size_t b = skipNodeSpace(a + 1);
+    if (b >= toks.length || toks[b].kind != TokenKind.number
+        || (toks[b].text != "1" && toks[b].text != "2"))
+        return result;
+    // The line must end after the version digit.
+    size_t j = skipNodeSpace(b + 1);
+    if (j >= toks.length)
+        return result;
+    if (toks[j].kind != TokenKind.newline && toks[j].kind != TokenKind.eof)
+        return result;
+
+    result = toks[b].text == "1" ? KdlVersion.v1 : KdlVersion.v2;
+    return result;
+}
+
+/**
+ * Parse a KDL source string, auto-selecting the language version.
+ *
+ * A leading `/- kdl-version N` marker forces strict parsing as that version.
+ * Otherwise the source is parsed as KDL v2; if that fails it is retried as
+ * KDL v1. If both fail, the v2 error (the primary interpretation) is
+ * rethrown. `doc.kdlVersion` on the result reflects the version actually
+ * used.
+ */
+KdlDocument parseDocumentAuto(string src, string filename = null)
+{
+    if (src.length >= 3 && src[0] == '\xEF' && src[1] == '\xBB' && src[2] == '\xBF')
+        src = src[3 .. $];
+
+    auto marked = detectVersionMarker(src);
+    if (!marked.isNull)
+        return parseDocument(src, filename, marked.get);
+
+    try
+    {
+        return parseDocument(src, filename, KdlVersion.v2);
+    }
+    catch (KdlParseException v2Error)
+    {
+        try
+        {
+            return parseDocument(src, filename, KdlVersion.v1);
+        }
+        catch (KdlParseException)
+        {
+            throw v2Error;
+        }
+    }
 }
 
 private struct Parser
@@ -396,16 +484,22 @@ private struct Parser
                         v = KdlValue.ofNull(v.typeAnnotation);
                         break;
                     case "nan":
+                        if (doc.kdlVersion != KdlVersion.v2)
+                            fail("'#nan' is not a KDL v1 value");
                         KdlDecimal d;
                         d.special = KdlFloatSpecial.nan;
                         v = KdlValue.ofFloat(d, v.typeAnnotation);
                         break;
                     case "inf":
+                        if (doc.kdlVersion != KdlVersion.v2)
+                            fail("'#inf' is not a KDL v1 value");
                         KdlDecimal di;
                         di.special = KdlFloatSpecial.positiveInfinity;
                         v = KdlValue.ofFloat(di, v.typeAnnotation);
                         break;
                     case "-inf":
+                        if (doc.kdlVersion != KdlVersion.v2)
+                            fail("'#-inf' is not a KDL v1 value");
                         KdlDecimal dn;
                         dn.special = KdlFloatSpecial.negativeInfinity;
                         v = KdlValue.ofFloat(dn, v.typeAnnotation);
@@ -435,5 +529,65 @@ private struct Parser
             fail("expected ')' to close type annotation");
         advance();
         return ty;
+    }
+}
+
+version (unittest)
+{
+    unittest
+    {
+        // v1 value mapping: bare true/false/null are keywords, inf/-inf/nan
+        // are ordinary strings.
+        auto doc = parseDocument("node true x=null y=inf z=-inf w=nan",
+            null, KdlVersion.v1);
+        auto n = doc.nodes[0];
+        assert(doc.kdlVersion == KdlVersion.v1);
+        assert(n.arguments[0].isBoolean && n.arguments[0].asBool() == true);
+        assert(n.getProperty("y").value.isString
+            && n.getProperty("y").value.asString() == "inf");
+        assert(n.getProperty("z").value.asString() == "-inf");
+        assert(n.getProperty("w").value.asString() == "nan");
+        // The same source is invalid under v2.
+        assert(KdlDocument.tryParseString("node true", null, KdlVersion.v2).isError);
+    }
+
+    unittest
+    {
+        // v1 raw strings parse to string values.
+        auto doc = parseDocument(`msg r#"hello "world""#`, null, KdlVersion.v1);
+        assert(doc.nodes[0].arguments[0].asString() == `hello "world"`);
+    }
+
+    unittest
+    {
+        // Marker detection.
+        assert(detectVersionMarker("/- kdl-version 1\na").get == KdlVersion.v1);
+        assert(detectVersionMarker("/- kdl-version 2\na").get == KdlVersion.v2);
+        assert(detectVersionMarker("// lead\n/- kdl-version 1\na").get == KdlVersion.v1);
+        assert(detectVersionMarker("a").isNull);
+        assert(detectVersionMarker("/- kdl-version 1 extra\na").isNull);
+        assert(detectVersionMarker("/- kdl-version 3\na").isNull);
+        // Unlexable source: no marker, no throw from detection itself.
+        assert(detectVersionMarker("a true").isNull);
+    }
+
+    unittest
+    {
+        // Auto: unmarked v1 doc.
+        auto d1 = parseDocumentAuto("a true");
+        assert(d1.kdlVersion == KdlVersion.v1);
+        assert(d1.nodes[0].arguments[0].asBool() == true);
+        // Auto: unmarked v2 doc.
+        auto d2 = parseDocumentAuto("a #true");
+        assert(d2.kdlVersion == KdlVersion.v2);
+        // Auto: marked docs are forced (even against their content).
+        auto d3 = parseDocumentAuto("/- kdl-version 1\na true");
+        assert(d3.kdlVersion == KdlVersion.v1);
+        // Garbage that fails under both versions reports the v2 (primary)
+        // error. (`node ### !!!` would legitimately succeed via the v1
+        // fallback because '#' is a v1 identifier character.)
+        auto r = KdlDocument.tryParseStringAuto("node (@@)");
+        assert(r.isError);
+        assert(r.error.location.line == 0);
     }
 }

@@ -60,7 +60,7 @@ string kdlToText(in KdlDocument doc, in KdlPrinterSettings settings = KdlPrinter
         buf.put(settings.newline);
     }
     foreach (n; doc.nodes)
-        printNode(buf, n, 0, settings);
+        printNode(buf, n, 0, settings, doc.kdlVersion);
     if (!doc.nodes.length && !settings.printVersionMarker)
         buf.put(settings.newline);
     return buf.data;
@@ -71,62 +71,64 @@ string kdlToText(in KdlDocument doc, in KdlPrinterSettings settings = KdlPrinter
  *
  * Arguments and properties keep their declaration order (no dedupe/sort);
  * children render inline as `{ ... }`. The result has no leading or trailing
- * whitespace.
+ * whitespace. The `version_` parameter selects the KDL v1 vs v2 keyword and
+ * identifier rules (default: v2).
  */
-string kdlToInlineText(in KdlNode node)
+string kdlToInlineText(in KdlNode node, KdlVersion version_ = KdlVersion.v2)
 {
     auto buf = appender!string();
-    printNodeInline(buf, node);
+    printNodeInline(buf, node, version_);
     return buf.data;
 }
 
-private void printNodeInline(ref Appender!string buf, in KdlNode n)
+private void printNodeInline(ref Appender!string buf, in KdlNode n,
+    KdlVersion version_)
 {
     if (n.typeAnnotation !is null)
     {
         buf.put("(");
-        printBareOrQuoted(buf, n.typeAnnotation);
+        printBareOrQuoted(buf, n.typeAnnotation, version_);
         buf.put(")");
     }
-    printBareOrQuoted(buf, n.name);
+    printBareOrQuoted(buf, n.name, version_);
 
     foreach (v; n.arguments)
     {
         buf.put(" ");
-        printValue(buf, v);
+        printValue(buf, v, version_);
     }
     foreach (p; n.properties)
     {
         buf.put(" ");
-        printBareOrQuoted(buf, p.key);
+        printBareOrQuoted(buf, p.key, version_);
         buf.put("=");
-        printValue(buf, p.value);
+        printValue(buf, p.value, version_);
     }
     foreach (c; n.children)
     {
         buf.put(" { ");
-        printNodeInline(buf, c);
+        printNodeInline(buf, c, version_);
         buf.put(" }");
     }
 }
 
 private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
-    in KdlPrinterSettings settings)
+    in KdlPrinterSettings settings, KdlVersion version_)
 {
     foreach (i; 0 .. indent)
         buf.put(settings.indent);
     if (n.typeAnnotation !is null)
     {
         buf.put("(");
-        printBareOrQuoted(buf, n.typeAnnotation);
+        printBareOrQuoted(buf, n.typeAnnotation, version_);
         buf.put(")");
     }
-    printBareOrQuoted(buf, n.name);
+    printBareOrQuoted(buf, n.name, version_);
 
     foreach (v; n.arguments)
     {
         buf.put(" ");
-        printValue(buf, v);
+        printValue(buf, v, version_);
     }
 
     if (settings.sortProperties)
@@ -146,9 +148,9 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
         foreach (p; props)
         {
             buf.put(" ");
-            printBareOrQuoted(buf, p.key);
+            printBareOrQuoted(buf, p.key, version_);
             buf.put("=");
-            printValue(buf, p.value);
+            printValue(buf, p.value, version_);
         }
     }
     else
@@ -156,9 +158,9 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
         foreach (p; n.properties)
         {
             buf.put(" ");
-            printBareOrQuoted(buf, p.key);
+            printBareOrQuoted(buf, p.key, version_);
             buf.put("=");
-            printValue(buf, p.value);
+            printValue(buf, p.value, version_);
         }
     }
 
@@ -169,7 +171,7 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
         {
             buf.put(settings.newline);
             foreach (c; n.children)
-                printNode(buf, c, indent + 1, settings);
+                printNode(buf, c, indent + 1, settings, version_);
             foreach (i; 0 .. indent)
                 buf.put(settings.indent);
         }
@@ -181,30 +183,37 @@ private void printNode(ref Appender!string buf, in KdlNode n, size_t indent,
     buf.put(settings.newline);
 }
 
-private void printValue(ref Appender!string buf, in KdlValue v)
+private void printValue(ref Appender!string buf, in KdlValue v,
+    KdlVersion version_)
 {
     if (v.typeAnnotation !is null)
     {
         buf.put("(");
-        printBareOrQuoted(buf, v.typeAnnotation);
+        printBareOrQuoted(buf, v.typeAnnotation, version_);
         buf.put(")");
     }
     final switch (v.kind)
     {
         case KdlValueKind.null_:
-            buf.put("#null");
+            buf.put(version_ == KdlVersion.v1 ? "null" : "#null");
             break;
         case KdlValueKind.boolean:
-            buf.put(v.boolValue ? "#true" : "#false");
+            buf.put(v.boolValue
+                ? (version_ == KdlVersion.v1 ? "true" : "#true")
+                : (version_ == KdlVersion.v1 ? "false" : "#false"));
             break;
         case KdlValueKind.integer:
             buf.put(to!string(v.intValue));
             break;
         case KdlValueKind.floating:
+            if (v.floatValue.special != KdlFloatSpecial.none
+                && version_ == KdlVersion.v1)
+                throw new Exception(
+                    "infinity and NaN values cannot be represented in KDL v1 output");
             buf.put(formatFloat(v.floatValue));
             break;
         case KdlValueKind.string:
-            printBareOrQuoted(buf, v.stringValue);
+            printBareOrQuoted(buf, v.stringValue, version_);
             break;
     }
 }
@@ -281,14 +290,15 @@ private string zeros(long count)
 }
 
 /// A string is written bare iff it lexes back as a single identifier token
-/// (so keywords, numbers and anything ambiguous are re-quoted).
-private bool isBareIdentifier(string s)
+/// (so keywords, numbers and anything ambiguous are re-quoted). The lexing
+/// rules follow the document's KDL version.
+private bool isBareIdentifier(string s, KdlVersion version_)
 {
     if (s.length == 0)
         return false;
     try
     {
-        auto tokens = lex(s);
+        auto tokens = lex(s, null, version_);
         return tokens.length == 2
             && tokens[0].kind == TokenKind.identifier
             && tokens[0].text == s
@@ -300,9 +310,10 @@ private bool isBareIdentifier(string s)
     }
 }
 
-private void printBareOrQuoted(ref Appender!string buf, string s)
+private void printBareOrQuoted(ref Appender!string buf, string s,
+    KdlVersion version_)
 {
-    if (isBareIdentifier(s))
+    if (isBareIdentifier(s, version_))
     {
         buf.put(s);
         return;
@@ -367,6 +378,8 @@ private bool needsUnicodeEscape(dchar c)
 
 version (unittest)
 {
+    import kdl.parser : parseDocument, parseDocumentAuto;
+    import std.exception : assertThrown;
     unittest
     {
         auto doc = KdlDocument.parseString("node 1 { child }");
@@ -406,5 +419,47 @@ version (unittest)
     {
         auto doc = KdlDocument.parseString("node 1 p=2 { child 3 }");
         assert(kdlToInlineText(doc.nodes[0]) == "node 1 p=2 { child 3 }");
+    }
+    unittest
+    {
+        // Keyword-looking strings print quoted in both versions.
+        auto v2doc = KdlDocument.parseString(`n "true"`);
+        assert(kdlToText(v2doc) == `n "true"` ~ "\n");
+        auto v1doc = parseDocument(`n "true"`, null, KdlVersion.v1);
+        assert(kdlToText(v1doc) == `n "true"` ~ "\n");
+    }
+
+    unittest
+    {
+        // Bare-identifier rules are version-specific: the string value "a<b"
+        // prints bare in v2 (< > are v2 identifier characters) but must be
+        // re-quoted for v1, where they cannot appear in an identifier.
+        auto doc = KdlDocument.parseString(`n "a<b"`);
+        assert(kdlToText(doc) == "n a<b\n");
+        auto v1 = parseDocument(`n "a<b"`, null, KdlVersion.v1);
+        assert(v1.nodes[0].arguments[0].asString() == "a<b");
+        assert(kdlToText(v1) == `n "a<b"` ~ "\n");
+
+    }
+    unittest
+    {
+        // v1 keyword values print as bare true/false/null; inf/nan cannot be
+        // represented in v1 output.
+        auto doc = parseDocument("a true b=false c=null", null, KdlVersion.v1);
+        assert(kdlToText(doc) == "a true b=false c=null\n");
+        auto infDoc = parseDocument("n #inf", null, KdlVersion.v2);
+        infDoc.kdlVersion = KdlVersion.v1;
+        assertThrown!Exception(kdlToText(infDoc));
+    }
+
+    unittest
+    {
+        // Round-trip: parse -> print -> re-parse yields an equal document.
+        auto doc = parseDocument(
+            "node \"arg\" key=(\"my-type\")1 { child r#\"raw text\"# }",
+            null, KdlVersion.v1);
+        auto printed = kdlToText(doc);
+        auto reparsed = parseDocument(printed, null, KdlVersion.v1);
+        assert(reparsed == doc);
     }
 }

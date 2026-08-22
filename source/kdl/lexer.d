@@ -7,6 +7,7 @@ import std.utf : decode, encode, toUTF8;
 import kdl.errors;
 import kdl.identifier;
 import kdl.number : parseFloatLiteral;
+import kdl.types : KdlVersion;
 import kdl.value : KdlDecimal;
 
 /// The kind of a lexical token.
@@ -46,14 +47,43 @@ struct Token
 /**
  * Lex the whole document into a token stream (including whitespace and
  * comment tokens, which the parser needs for the grammar).
+ *
+ * The `version_` parameter selects the KDL language version's lexical rules
+ * (v1 vs v2 differ in keywords, newlines, whitespace, strings and identifier
+ * characters).
  */
-Token[] lex(string src, string filename = null)
+Token[] lex(string src, string filename = null, KdlVersion version_ = KdlVersion.v2)
 {
-    Lexer l = Lexer(src, filename);
+    Lexer l = Lexer(src, filename, version_);
     Token[] result;
     while (true)
     {
         Token t = l.nextToken();
+        result ~= t;
+        if (t.kind == TokenKind.eof)
+            break;
+    }
+    return result;
+}
+
+/**
+ * Lex as many tokens as possible, stopping silently at the first lexical
+ * error. Used by version auto-detection, which must recognize a leading
+ * `/- kdl-version` marker even when the document body only lexes under the
+ * other language version.
+ */
+Token[] lexPrefix(string src, string filename = null,
+    KdlVersion version_ = KdlVersion.v2)
+{
+    Lexer l = Lexer(src, filename, version_);
+    Token[] result;
+    while (true)
+    {
+        Token t;
+        try
+            t = l.nextToken();
+        catch (KdlParseException)
+            break;
         result ~= t;
         if (t.kind == TokenKind.eof)
             break;
@@ -67,16 +97,25 @@ private struct Lexer
     string filename;
     size_t pos;
     size_t[] lineStarts;
+    KdlVersion version_;
 
-    this(string s, string f)
+    this(string s, string f, KdlVersion v = KdlVersion.v2)
     {
         src = s;
         filename = f;
+        version_ = v;
         lineStarts = [size_t(0)];
         foreach (idx, char c; s)
             if (c == '\n')
                 lineStarts ~= idx + 1;
     }
+
+    /// Version-aware character class shims.
+    bool isWsDchar(dchar c) { return isWhitespaceChar(c, version_); }
+
+    bool isNlDchar(dchar c) { return isNewlineChar(c, version_); }
+
+    bool isIdentDchar(dchar c) { return isIdentifierChar(c, version_); }
 
     noreturn throwError(string msg)
     {
@@ -167,7 +206,27 @@ private struct Lexer
                 stringToken(t);
                 return t;
             case '#':
-                hashToken(t);
+                if (version_ == KdlVersion.v2)
+                    hashToken(t);
+                else
+                    identifierToken(t); // '#' is a legal v1 identifier char
+                return t;
+            case 'r':
+                if (version_ == KdlVersion.v1)
+                {
+                    // Possible raw string: `r"..."`, `r#"..."#`, ... Otherwise
+                    // (`r` not followed by hashes-and-quote) it is just an
+                    // identifier starting with `r`.
+                    size_t k = 1;
+                    while (pos + k < src.length && src[pos + k] == '#')
+                        k++;
+                    if (pos + k < src.length && src[pos + k] == '"')
+                    {
+                        rawStringToken(t, k - 1);
+                        return t;
+                    }
+                }
+                identifierToken(t);
                 return t;
             case '{':
                 advance();
@@ -211,21 +270,21 @@ private struct Lexer
                 if (c >= 0x80)
                 {
                     dchar d = peekDchar();
-                    if (d == 0xFEFF && pos == 0)
+                    if (d == 0xFEFF && pos == 0 && version_ == KdlVersion.v2)
                     {
                         consumeDchar();
                         t.kind = TokenKind.whitespace;
                         t.end = pos;
                         return t;
                     }
-                    if (isNewlineChar(d))
+                    if (isNlDchar(d))
                     {
                         consumeDchar();
                         t.kind = TokenKind.newline;
                         t.end = pos;
                         return t;
                     }
-                    if (isWhitespaceChar(d))
+                    if (isWsDchar(d))
                     {
                         whitespaceToken(t);
                         return t;
@@ -236,14 +295,14 @@ private struct Lexer
                     return t;
                 }
                 dchar dc = c;
-                if (isNewlineChar(dc))
+                if (isNlDchar(dc))
                 {
                     advance();
                     t.kind = TokenKind.newline;
                     t.end = pos;
                     return t;
                 }
-                if (isWhitespaceChar(dc))
+                if (isWsDchar(dc))
                 {
                     whitespaceToken(t);
                     return t;
@@ -285,7 +344,7 @@ private struct Lexer
             if (c >= 0x80)
             {
                 dchar d = peekDchar();
-                if (isWhitespaceChar(d))
+                if (isWsDchar(d))
                 {
                     consumeDchar();
                     continue;
@@ -358,7 +417,7 @@ private struct Lexer
         if (c >= 0x80)
         {
             dchar d = peekDchar();
-            return isNewlineChar(d);
+            return isNlDchar(d);
         }
         return false;
     }
@@ -397,7 +456,7 @@ private struct Lexer
                 consumeNewline();
                 continue;
             }
-            if (c >= 0x80 && isWhitespaceChar(peekDchar()))
+            if (c >= 0x80 && isWsDchar(peekDchar()))
             {
                 consumeDchar();
                 continue;
@@ -442,7 +501,7 @@ private struct Lexer
                 consumeMultiLineComment();
                 continue;
             }
-            if (c >= 0x80 && isWhitespaceChar(peekDchar()))
+            if (c >= 0x80 && isWsDchar(peekDchar()))
             {
                 consumeDchar();
                 continue;
@@ -486,7 +545,7 @@ private struct Lexer
 
     void stringToken(ref Token t)
     {
-        if (at3("\"\"\""))
+        if (version_ == KdlVersion.v2 && at3("\"\"\""))
             multiLineQuotedString(t);
         else
             singleLineQuotedString(t);
@@ -511,13 +570,14 @@ private struct Lexer
                 advance();
                 if (atEnd())
                     throwError("unterminated string escape");
-                if (peek() == ' ' || peek() == '\t' || isNewlineByte(peek()))
+                if (version_ == KdlVersion.v2
+                    && (peek() == ' ' || peek() == '\t' || isNewlineByte(peek())))
                     consumeEscapedWhitespace();
                 else
                     appendEscape(value);
                 continue;
             }
-            if (isNewlineByte(c))
+            if (version_ == KdlVersion.v2 && isNewlineByte(c))
                 throwError("newline in single-line string; use a multi-line string");
             if (c >= 0x80)
             {
@@ -559,7 +619,7 @@ private struct Lexer
                 consumeMultiLineComment();
                 continue;
             }
-            if (c >= 0x80 && isWhitespaceChar(peekDchar()))
+            if (c >= 0x80 && isWsDchar(peekDchar()))
             {
                 consumeDchar();
                 continue;
@@ -599,7 +659,15 @@ private struct Lexer
                 advance();
                 return;
             case 's':
+                if (version_ != KdlVersion.v2)
+                    throwError("invalid escape sequence '\\s' (v1 has no \\s escape)");
                 value.put(' ');
+                advance();
+                return;
+            case '/':
+                if (version_ == KdlVersion.v2)
+                    throwError("invalid escape sequence '\\/' (v2 has no \\/ escape)");
+                value.put('/');
                 advance();
                 return;
             case '\\':
@@ -794,7 +862,7 @@ private struct Lexer
                 advance();
                 continue;
             }
-            if (c >= 0x80 && isWhitespaceChar(peekDchar()))
+            if (c >= 0x80 && isWsDchar(peekDchar()))
             {
                 prefix.put(peekDchar());
                 consumeDchar();
@@ -836,16 +904,16 @@ private struct Lexer
             {
                 size_t j = i;
                 dchar d = decode(src, j);
-                if (isWhitespaceChar(d))
+                if (isWsDchar(d))
                 {
                     i = j;
                     continue;
                 }
-                if (isNewlineChar(d))
+                if (isNlDchar(d))
                     return true;
                 return false;
             }
-            if (isNewlineChar(cast(dchar)c))
+            if (isNlDchar(cast(dchar)c))
                 return true;
             return false;
         }
@@ -881,7 +949,18 @@ private struct Lexer
                 case 't': result.put('\t'); i++; break;
                 case 'b': result.put('\b'); i++; break;
                 case 'f': result.put('\f'); i++; break;
-                case 's': result.put(' '); i++; break;
+                case 's':
+                    if (version_ != KdlVersion.v2)
+                        throwError("invalid escape sequence '\\s' (v1 has no \\s escape)");
+                    result.put(' ');
+                    i++;
+                    break;
+                case '/':
+                    if (version_ == KdlVersion.v2)
+                        throwError("invalid escape sequence '\\/' (v2 has no \\/ escape)");
+                    result.put('/');
+                    i++;
+                    break;
                 case '\\': result.put('\\'); i++; break;
                 case '"': result.put('"'); i++; break;
                 case 'u':
@@ -957,6 +1036,7 @@ private struct Lexer
     {
         advance(); // opening quote
         Appender!(dchar[]) value = appender!(dchar[]);
+
         while (true)
         {
             if (atEnd())
@@ -976,6 +1056,61 @@ private struct Lexer
                     pos += hashes;
                     break;
                 }
+            }
+            if (c >= 0x80)
+            {
+                dchar d = peekDchar();
+                if (isDisallowedLiteral(d))
+                    throwError("disallowed literal code point in raw string");
+                value.put(d);
+                consumeDchar();
+            }
+            else
+            {
+                if (isDisallowedLiteral(c))
+                    throwError("disallowed literal code point in raw string");
+                value.put(c);
+                advance();
+            }
+        }
+        t.kind = TokenKind.string;
+        t.text = toUTF8(value.data);
+        t.end = pos;
+    }
+
+    /// v1 raw string: `r"..."`, `r#"..."#`, `r##"..."##`, ... The caller has
+    /// verified that `hashes` `#`s follow the leading `r` and then a `"`.
+    /// Literal newlines are allowed; there is no escape processing.
+    void rawStringToken(ref Token t, size_t hashes)
+    {
+        advance(); // r
+        foreach (i; 0 .. hashes)
+            advance(); // #
+        advance(); // opening quote
+        Appender!(dchar[]) value = appender!(dchar[]);
+        while (true)
+        {
+            if (atEnd())
+                throwError("unterminated raw string");
+            char c = peek();
+            if (c == '"')
+            {
+                bool isClose = true;
+                for (size_t k = 0; k < hashes; k++)
+                    if (peekAt(1 + k) != '#')
+                        isClose = false;
+                if (isClose)
+                {
+                    advance();
+                    pos += hashes;
+                    break;
+                }
+            }
+            if (isNewlineByte(c))
+            {
+                consumeNewline();
+                value.put('\n');
+                continue;
             }
             if (c >= 0x80)
             {
@@ -1037,7 +1172,7 @@ private struct Lexer
                 if (c >= 0x80)
                 {
                     dchar d = peekDchar();
-                    if (isWhitespaceChar(d))
+                    if (isWsDchar(d))
                     {
                         prefix.put(d);
                         consumeDchar();
@@ -1217,7 +1352,7 @@ private struct Lexer
                     while (!atEnd())
                     {
                         dchar d = peekDchar();
-                        if (!isIdentifierChar(d))
+                        if (!isIdentDchar(d))
                             break;
                         consumeDchar();
                     }
@@ -1226,7 +1361,7 @@ private struct Lexer
                     t.end = pos;
                     return;
                 }
-                if (isIdentifierChar(to!dchar(nxt)) && !isDigit(to!dchar(nxt)))
+                if (isIdentDchar(to!dchar(nxt)) && !isDigit(to!dchar(nxt)))
                 {
                     advance(); // sign
                     consumeIdentChars();
@@ -1251,7 +1386,7 @@ private struct Lexer
         while (!atEnd())
         {
             dchar d = peekDchar();
-            if (!isIdentifierChar(d))
+            if (!isIdentDchar(d))
                 break;
             consumeDchar();
         }
@@ -1273,8 +1408,24 @@ private struct Lexer
     {
         switch (t.text)
         {
-            case "true", "false", "null", "inf", "-inf", "nan":
-                throwError("reserved keyword cannot be used as a bare identifier; use '" ~ t.text ~ "' or quote it");
+            case "true", "false", "null":
+                if (version_ == KdlVersion.v1)
+                {
+                    // v1 bare keywords; text kept verbatim, the parser maps it.
+                    t.kind = TokenKind.keyword;
+                }
+                else
+                {
+                    throwError("reserved keyword cannot be used as a bare identifier; use '#"
+                        ~ t.text ~ "' or quote it");
+                }
+                break;
+            case "inf", "-inf", "nan":
+                // Ordinary identifiers in v1; reserved in v2 (#inf/#-inf/#nan).
+                if (version_ == KdlVersion.v2)
+                    throwError("reserved keyword cannot be used as a bare identifier; use '#"
+                        ~ t.text ~ "' or quote it");
+                break;
             default:
                 break;
         }
@@ -1288,7 +1439,7 @@ private struct Lexer
             if (c >= 0x80)
             {
                 dchar d = peekDchar();
-                if (!isIdentifierChar(d))
+                if (!isIdentDchar(d))
                     break;
                 consumeDchar();
             }
@@ -1301,16 +1452,20 @@ private struct Lexer
         }
     }
 
-    static bool isAsciiIdentChar(char c)
+    bool isAsciiIdentChar(char c)
     {
         if (c < 0x21 || c == 0x7F)
             return false;
         switch (c)
         {
-            case '\\', '/', '(', ')', '{', '}', '[', ']', '"', '#', ';', '=':
+            case '\\', '/', '(', ')', '{', '}', '[', ']', '"', ';', '=':
                 return false;
+            case '#':
+                return version_ == KdlVersion.v1;
+            case '<', '>':
+                return version_ != KdlVersion.v1;
             default:
-                return !isWhitespaceChar(to!dchar(c)) && !isNewlineChar(to!dchar(c));
+                return !isWsDchar(to!dchar(c)) && !isNlDchar(to!dchar(c));
         }
     }
 }
@@ -1332,4 +1487,136 @@ bool isDisallowedLiteral(dchar c)
     if (c == 0xFEFF)
         return true;
     return false;
+}
+
+
+version (unittest)
+{
+    private bool lexThrows(string src, KdlVersion v = KdlVersion.v2)
+    {
+        try
+            lex(src, null, v);
+        catch (KdlParseException)
+            return true;
+        return false;
+    }
+    unittest
+    {
+        // v1 '#' is an ordinary identifier character; '#"-strings are v2-only.
+        auto t = lex("a#b", null, KdlVersion.v1);
+        assert(t[0].kind == TokenKind.identifier && t[0].text == "a#b");
+        assert(lexThrows("a#b", KdlVersion.v2));
+    }
+
+    unittest
+    {
+        // v1 r-prefixed raw strings.
+        auto t1 = lex(`n r"q\"`, null, KdlVersion.v1);
+        assert(t1[2].kind == TokenKind.string && t1[2].text == "q\\");
+        auto t2 = lex("n r#\"q \"x\" #\"#", null, KdlVersion.v1);
+        assert(t2[2].kind == TokenKind.string && t2[2].text == "q \"x\" #");
+        auto t3 = lex("n r##\"x\"##", null, KdlVersion.v1);
+        assert(t3[2].kind == TokenKind.string && t3[2].text == "x");
+        // Literal newlines allowed inside v1 raw strings.
+        auto t4 = lex("n r\"a\nb\"", null, KdlVersion.v1);
+        assert(t4[2].kind == TokenKind.string && t4[2].text == "a\nb");
+        // Unterminated.
+        assert(lexThrows(`n r"abc`, KdlVersion.v1));
+    }
+
+    unittest
+    {
+        // A leading `r` that does not begin a raw string is a plain identifier,
+        // as are identifiers merely containing `r`.
+        auto t1 = lex(`red`, null, KdlVersion.v1);
+        assert(t1[0].kind == TokenKind.identifier && t1[0].text == "red");
+        auto t2 = lex(`r#tag`, null, KdlVersion.v1);
+        assert(t2[0].kind == TokenKind.identifier && t2[0].text == "r#tag");
+        // The r-prefix itself means nothing under v2 (raw strings use #).
+        auto t3 = lex(`r"q"`, null, KdlVersion.v2);
+        assert(t3[0].kind == TokenKind.identifier);
+    }
+
+    unittest
+    {
+        // v1 bare keywords: true/false/null become keyword tokens; inf/-inf/nan
+        // stay identifiers. v2 rejects all six as bare identifiers.
+        auto v1 = lex("true false null inf -inf nan", null, KdlVersion.v1);
+        assert(v1[0].kind == TokenKind.keyword && v1[0].text == "true");
+        assert(v1[2].kind == TokenKind.keyword && v1[2].text == "false");
+        assert(v1[4].kind == TokenKind.keyword && v1[4].text == "null");
+        assert(v1[6].kind == TokenKind.identifier && v1[6].text == "inf");
+        assert(v1[8].kind == TokenKind.identifier && v1[8].text == "-inf");
+        assert(v1[10].kind == TokenKind.identifier && v1[10].text == "nan");
+        foreach (w; ["true", "false", "null", "inf", "-inf", "nan"])
+            assert(lexThrows(w, KdlVersion.v2), w);
+        // -inf via the sign path too.
+        assert(lexThrows("-inf"));
+        auto negv1 = lex("-inf", null, KdlVersion.v1);
+        assert(negv1[0].kind == TokenKind.identifier && negv1[0].text == "-inf");
+    }
+
+    unittest
+    {
+        // v1 newlines: NEL, FF, LS, PS are newlines in both versions.
+        auto t1 = lex("a\u0085b", null, KdlVersion.v1);
+        assert(t1.length == 4 && t1[1].kind == TokenKind.newline);
+        assert(lex("a\u0085b")[1].kind == TokenKind.newline);
+        auto t2 = lex("a\u000Cb", null, KdlVersion.v1);
+        assert(t2[1].kind == TokenKind.newline);
+        auto t3 = lex("a\u2028b", null, KdlVersion.v1);
+        assert(t3[1].kind == TokenKind.newline);
+        auto t4 = lex("a\u2029b", null, KdlVersion.v1);
+        assert(t4[1].kind == TokenKind.newline);
+        // Lone CR is a newline in both versions.
+        assert(lex("a\rb", null, KdlVersion.v1)[1].kind == TokenKind.newline);
+    }
+
+    unittest
+    {
+        // VT is a newline in v2 but an invalid character in v1.
+        auto t = lex("a\x0Bb");
+        assert(t[1].kind == TokenKind.newline);
+        assert(lexThrows("a\x0Bb", KdlVersion.v1));
+    }
+
+    unittest
+    {
+        // BOM: whitespace anywhere in v1; only at the very start in v2.
+        auto t1 = lex("\xEF\xBB\xBF", null, KdlVersion.v1);
+        assert(t1[$ - 1].kind == TokenKind.eof && t1[0].kind == TokenKind.whitespace);
+        assert(lexThrows("a \xEF\xBB\xBF b"));
+        auto t2 = lex("a \xEF\xBB\xBF b", null, KdlVersion.v1);
+        assert(t2.length == 4
+            && t2[1].kind == TokenKind.whitespace
+            && t2[2].kind == TokenKind.identifier);
+    }
+
+    unittest
+    {
+        // Escapes: \/ is v1-only, \s is v2-only.
+        auto v1 = lex(`n "\/"`, null, KdlVersion.v1);
+        assert(v1[2].kind == TokenKind.string && v1[2].text == "/");
+        assert(lexThrows(`n "\/"`));
+        auto v2 = lex(`n "\s"`);
+        assert(v2[2].kind == TokenKind.string && v2[2].text == " ");
+        assert(lexThrows(`n "\s"`, KdlVersion.v1));
+    }
+
+    unittest
+    {
+        // Literal newlines inside quoted strings: allowed in v1, rejected in v2.
+        auto v1 = lex("n \"a\nb\"", null, KdlVersion.v1);
+        assert(v1[2].kind == TokenKind.string && v1[2].text == "a\nb");
+        assert(lexThrows("n \"a\nb\""));
+    }
+
+    unittest
+    {
+        // No multi-line strings in v1: `"""\nx\n"""` lexes as adjacent
+        // strings/identifiers rather than one dedented token.
+        auto t = lex("\"\"\"\nx\n\"\"\"", null, KdlVersion.v1);
+        assert(t[0].kind == TokenKind.string && t[0].text == "");
+        assert(t[1].kind == TokenKind.string && t[1].text == "\nx\n");
+    }
 }

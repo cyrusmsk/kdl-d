@@ -23,6 +23,8 @@ docs/
 # Build artifacts
 /kdl-d
 kdl-query/kdl-query-test-library
+kdl-schema/kdl-schema-test-library
+kdl-decoder/kdl-decoder
 
 # Code coverage
 *.lst

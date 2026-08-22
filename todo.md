@@ -81,15 +81,25 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 - [x] P4.5 `ValidationResult`/`ValidationError`; `ref` resolution via query (circular-ref detection)
 - [x] P4.6 Tests (examples from SCHEMA-SPEC.md)
 
-## Phase 5 — KDL v1 support
-- [ ] P5.1 v1 lexer differences: bare `true/false/null/inf/nan` keywords; no `#` keywords; no `_` in numbers; no `"""`; v1 newline/whitespace sets
-- [ ] P5.2 v1 parser differences (per SPEC_v1.md + kdl4j Kdl1Parser notes)
-- [ ] P5.3 Version selection: explicit + `/- kdl-version N` marker + hybrid auto-detect (try v2, fall back v1)
-- [ ] P5.4 v1 printer mode (`true`/`false`/`null`, etc.)
+## Phase 5 — KDL v1 support ✅ DONE
+- [x] P5.1 v1 lexer differences: bare `true/false/null` keywords; no `#` keywords; v1
+  newline/whitespace sets (VT excluded, BOM anywhere); literal newlines in strings;
+  `\s`/`\/` escape split; `"""` gated to v2; `r"…"`/`r#"…"#` raw strings (v1-only);
+  `#` legal in identifiers, `<`/`>` excluded. Numbers identical in both versions
+  (`_` separators allowed in v1 too).
+- [x] P5.2 v1 parser differences: keyword→value mapping per version (`true/false/null`
+  booleans/null, `inf/-inf/nan` plain strings); defensive fail on `#inf`-style tokens
+  under v1
+- [x] P5.3 Version selection: explicit version param through `lex`/`parseDocument`/
+  `KdlDocument.parse*`; `/- kdl-version N` marker detection (`detectVersionMarker`,
+  error-tolerant prefix lexing); auto-detect (`parseDocumentAuto`, `*Auto` variants:
+  marker → strict, else try v2 then v1, rethrow v2 error)
+- [x] P5.4 v1 printer mode: bare `true/false/null`, `<`/`>`-containing strings
+  re-quoted, float specials throw under v1; round-trip parse→print→re-parse equality
 
-## Phase 6 — KDL-test check
-- [ ] P6.1 Implement app.d to do what kdl-test is required (the description is in other_implementations/kdl-test-source/Readme.md)
-- [ ] P6.2 Run kdl-test binary with prepared kdl-d decoder application to test JSON outputs
+## Phase 6 — KDL-test check ✅ DONE
+- [x] P6.1 `kdl-decoder` sub-package (`source/app.d`): KDL on stdin → kdl-test JSON protocol on stdout; non-zero exit on invalid input. Protocol details: two-level `{type, value}` entries for args/props, exact decimal expansion of numbers (BigInt ints get `.0`, E-notation floats fully expanded, trailing fractional zeros trimmed), keyword floats `inf`/`-inf`/`nan`, absent type annotation = JSON null vs quoted-empty annotation `("")` = empty string
+- [x] P6.2 `test/run_kdl_test.sh`: builds kdl-test from source (`other_implementations/kdl-test-source`, cargo +1.95) and runs it against our decoder — **336/336 pass** (241 valid JSON-compare + 95 invalid must-fail)
 
 
 ## Phase 7 — Performance
