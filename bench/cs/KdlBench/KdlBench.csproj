@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>KdlBench</AssemblyName>
+    <RootNamespace>KdlBench</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../other_implementations/KdlSharp/KdlSharp/KdlSharp.csproj" />
+  </ItemGroup>
+</Project>

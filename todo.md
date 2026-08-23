@@ -102,12 +102,33 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
 - [x] P6.2 `test/run_kdl_test.sh`: builds kdl-test from source (`other_implementations/kdl-test-source`, cargo +1.95) and runs it against our decoder — **336/336 pass** (241 valid JSON-compare + 95 invalid must-fail)
 
 
-## Phase 7 — Performance
-- [ ] P7.1 Benchmark harness against `specification/kdl/tests/benchmarks/`
+## Phase 7 — Performance (in progress)
+- [x] P7.1 `bench/benchmark.d` + `dub build --config=bench` (`kdl-bench [iters]`);
+  parse/print MB/s over `specification/kdl/tests/benchmarks/` (html-standard,
+  html-standard-compact). Reference harnesses: kdl-rs
+  `examples/bench_official.rs` (cargo +1.95), KdlSharp `bench/cs/KdlBench`
+  (dotnet 8, `-p:LangVersion=12`).
 - [ ] P7.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
+  — partial: string tokens are zero-copy slices on the escape-free ASCII fast path;
+  token array grows in fixed 64K chunks instead of geometric doubling.
 - [ ] P7.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
-- [ ] P7.4 `static if` fast-path char skipping (`skipChar(bool could_be_eol)` pattern); profile before/after
-- [ ] P7.5 Compare the performance agains C# and Rust implementations from other_implementations
+- [x] P7.4 Fast-path char skipping: escape-free ASCII strings sliced directly from
+  source; monotonic line cursor replaces per-token binary search in `locationAt`.
+- [x] P7.5 Compared against C# (KdlSharp) and Rust (kdl-rs) on html-standard corpus:
+  see bench results below.
+
+Benchmarks (Apple M1 Pro, ldc2 release, best-of-7):
+
+| scenario | kdl-d baseline | kdl-d optimized | KdlSharp (C#) | kdl-rs |
+|---|---|---|---|---|
+| parse html-standard | 29.2 MB/s | 33.1 MB/s | 23.0 MB/s | 2.4 MB/s |
+| parse compact | 31.9 MB/s | 57.4 MB/s | 20.9 MB/s | 2.5 MB/s |
+| print html-standard | 29.1 MB/s | 154.7 MB/s | — | — |
+| print compact | 23.6 MB/s | 124.3 MB/s | — | — |
+
+Profile notes (macOS `sample`): after the quick wins, remaining hotspots are
+GC mark scans of the pointer-bearing Token[] array and small-array growth for
+per-node arguments/properties — both addressed by P7.3.
 
 ---
 

@@ -6,7 +6,7 @@ import std.conv : to;
 import std.format : format;
 import std.string : indexOf;
 import std.utf : encode;
-import kdl.lexer : lex, TokenKind;
+import kdl.identifier : isValidBareIdentifier;
 import kdl.types : KdlDocument, KdlNode, KdlProperty, KdlVersion;
 import kdl.value : KdlValue, KdlValueKind, KdlDecimal, KdlFloatSpecial;
 
@@ -289,25 +289,13 @@ private string zeros(long count)
     return buf.data;
 }
 
-/// A string is written bare iff it lexes back as a single identifier token
-/// (so keywords, numbers and anything ambiguous are re-quoted). The lexing
-/// rules follow the document's KDL version.
+/// A string is written bare iff it is a valid bare identifier under the
+/// document's KDL version (so keywords, numbers and anything ambiguous are
+/// re-quoted). Equivalent to the previous "lex it and check for a single
+/// identifier token" rule, without allocating a token stream per call.
 private bool isBareIdentifier(string s, KdlVersion version_)
 {
-    if (s.length == 0)
-        return false;
-    try
-    {
-        auto tokens = lex(s, null, version_);
-        return tokens.length == 2
-            && tokens[0].kind == TokenKind.identifier
-            && tokens[0].text == s
-            && tokens[1].kind == TokenKind.eof;
-    }
-    catch (Exception)
-    {
-        return false;
-    }
+    return s.length > 0 && isValidBareIdentifier(s, version_);
 }
 
 private void printBareOrQuoted(ref Appender!string buf, string s,

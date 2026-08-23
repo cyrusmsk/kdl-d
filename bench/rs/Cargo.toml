@@ -1,0 +1,10 @@
+[package]
+name = "kdl-bench-rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Parse-throughput benchmark over the official corpus using the vendored
+# kdl-rs checkout (see other_implementations/).
+[dependencies]
+kdl = { path = "../../other_implementations/kdl-rs" }

@@ -39,6 +39,15 @@
 				"test"
 			],
 			"mainSourceFile": "test/official_test_runner.d"
+		},
+		{
+			"name": "bench",
+			"targetType": "executable",
+			"targetName": "kdl-bench",
+			"sourcePaths": [
+				"bench"
+			],
+			"mainSourceFile": "bench/benchmark.d"
 		}
 	]
 }

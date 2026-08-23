@@ -58,6 +58,10 @@ Token[] lex(string src, string filename = null, KdlVersion version_ = KdlVersion
     Token[] result;
     while (true)
     {
+        // Grow in fixed-size chunks: geometric array appending turns every
+        // doubling into a full copy plus GC garbage on multi-MB inputs.
+        if (result.length == result.capacity)
+            result.reserve(result.length + 65536);
         Token t = l.nextToken();
         result ~= t;
         if (t.kind == TokenKind.eof)
@@ -117,6 +121,11 @@ private struct Lexer
 
     bool isIdentDchar(dchar c) { return isIdentifierChar(c, version_); }
 
+    // Adaptive cursor into `lineStarts`: lexing moves strictly forward, so
+    // remembering the last line index turns per-token location lookup from
+    // O(log n) binary search into O(1) amortized.
+    size_t lineIdx;
+
     noreturn throwError(string msg)
     {
         throw new KdlParseException(locationAt(pos), msg);
@@ -124,20 +133,14 @@ private struct Lexer
 
     Location locationAt(size_t offset)
     {
-        // Binary search for the line containing `offset`.
-        size_t lo = 0, hi = lineStarts.length - 1;
-        while (lo < hi)
-        {
-            size_t mid = (lo + hi + 1) / 2;
-            if (lineStarts[mid] <= offset)
-                lo = mid;
-            else
-                hi = mid - 1;
-        }
+        if (lineIdx >= lineStarts.length || lineStarts[lineIdx] > offset)
+            lineIdx = 0; // backwards jump (error paths): restart scan
+        while (lineIdx + 1 < lineStarts.length && lineStarts[lineIdx + 1] <= offset)
+            lineIdx++;
         Location loc;
         loc.filename = filename;
-        loc.line = lo;
-        loc.column = offset - lineStarts[lo];
+        loc.line = lineIdx;
+        loc.column = offset - lineStarts[lineIdx];
         loc.offset = offset;
         return loc;
     }
@@ -553,6 +556,32 @@ private struct Lexer
 
     void singleLineQuotedString(ref Token t)
     {
+        // Fast path: a string with no escapes and only ASCII content needs
+        // no buffer at all — slice the source directly. This is the
+        // overwhelming majority of strings in real documents.
+        size_t scan = pos + 1;
+        while (scan < src.length)
+        {
+            char c = src[scan];
+            if (c == '"')
+            {
+                // Escape-free ASCII string: slice the source directly.
+                t.kind = TokenKind.string;
+                t.text = src[pos + 1 .. scan];
+                pos = scan + 1;
+                t.end = pos;
+                return;
+            }
+            if (c == '\\' || c >= 0x80)
+                break; // escapes / non-ASCII: use the full scanner
+            // Any other control character (incl. newlines) needs the
+            // version-aware slow path (disallowed-literal and v1-newline
+            // rules); tab is legal and stays on the fast path.
+            if (c < 0x20 && c != '\t')
+                break;
+            scan++;
+        }
+
         advance(); // opening quote
         Appender!(dchar[]) value = appender!(dchar[]);
         while (true)

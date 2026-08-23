@@ -32,3 +32,9 @@ kdl-decoder/kdl-decoder
 # Reference material, not part of the library
 specification/
 other_implementations/
+
+# Bench build artifacts
+kdl-bench
+bench/cs/KdlBench/bin/
+bench/cs/KdlBench/obj/
+bench/rs/target/
