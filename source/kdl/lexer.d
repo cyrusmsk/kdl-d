@@ -10,8 +10,10 @@ import kdl.number : parseFloatLiteral;
 import kdl.types : KdlVersion;
 import kdl.value : KdlDecimal;
 
-/// The kind of a lexical token.
-enum TokenKind
+/// The kind of a lexical token. `ubyte`-backed to keep `Token` compact:
+/// multi-million-token documents hold the stream in GC memory, and every
+/// byte per token is a byte the collector must scan.
+enum TokenKind : ubyte
 {
     eof,
     newline,
@@ -31,17 +33,22 @@ enum TokenKind
     semicolon,
 }
 
-/// A lexical token. `text` holds the raw text for identifiers and numbers, and
-/// the decoded value for strings. Number tokens carry `decimal`/`isFloat`.
+/// A lexical token. `text` holds the raw text for identifiers and numbers,
+/// and the decoded value for strings. Number tokens carry
+/// `decimal`/`isFloat`.
+///
+/// Tokens deliberately do not carry a `Location`: the stream is the single
+/// largest heap object when parsing big documents, so positions (rarely
+/// needed — node names and error sites) are materialized on demand by the
+/// parser from its own line table. `start` is enough to reconstruct one.
 struct Token
 {
-    TokenKind kind;
     size_t start;
     size_t end;
     string text;
     KdlDecimal decimal;
+    TokenKind kind;
     bool isFloat;
-    Location location;
 }
 
 /**
@@ -54,7 +61,24 @@ struct Token
  */
 Token[] lex(string src, string filename = null, KdlVersion version_ = KdlVersion.v2)
 {
+    return lexFull(src, filename, version_).tokens;
+}
+
+/// Token stream plus the line-offset table built while scanning. The parser
+/// needs the table to materialize token locations on demand; building it
+/// twice (once here, once there) would add a full extra source pass.
+package struct LexResult
+{
+    Token[] tokens;
+    size_t[] lineStarts;
+}
+
+package LexResult lexFull(string src, string filename = null,
+    KdlVersion version_ = KdlVersion.v2)
+{
     Lexer l = Lexer(src, filename, version_);
+    LexResult r;
+    r.lineStarts = l.lineStarts;
     Token[] result;
     while (true)
     {
@@ -67,7 +91,8 @@ Token[] lex(string src, string filename = null, KdlVersion version_ = KdlVersion
         if (t.kind == TokenKind.eof)
             break;
     }
-    return result;
+    r.tokens = result;
+    return r;
 }
 
 /**
@@ -167,7 +192,6 @@ private struct Lexer
     {
         Token t;
         t.start = pos;
-        t.location = locationAt(pos);
         if (atEnd())
         {
             t.kind = TokenKind.eof;

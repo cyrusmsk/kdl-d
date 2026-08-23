@@ -46,9 +46,12 @@ KdlDocument parseDocument(string src, string filename = null,
 {
     if (src.length >= 3 && src[0] == '\xEF' && src[1] == '\xBB' && src[2] == '\xBF')
         src = src[3 .. $];
+    auto lexed = lexFull(src, filename, version_);
     Parser p;
-    p.tokens = lex(src, filename, version_);
+    p.tokens = lexed.tokens;
+    p.lineStarts = lexed.lineStarts;
     p.i = 0;
+    p.filename = filename;
     p.doc.filename = filename;
     p.doc.kdlVersion = version_;
 
@@ -150,6 +153,28 @@ private struct Parser
     Token[] tokens;
     size_t i;
     KdlDocument doc;
+    string filename;
+    size_t[] lineStarts;
+
+    // Monotonic cursor into `lineStarts` — parsing is forward-moving, so
+    // location lookups are O(1) amortized (see `locAt`).
+    size_t lineIdx;
+
+    /// Materialize a `Location` for a token start offset. Tokens do not
+    /// carry positions; only node names and error sites need them.
+    Location locAt(size_t offset)
+    {
+        if (lineIdx >= lineStarts.length || lineStarts[lineIdx] > offset)
+            lineIdx = 0; // backwards jump: restart the scan
+        while (lineIdx + 1 < lineStarts.length && lineStarts[lineIdx + 1] <= offset)
+            lineIdx++;
+        Location loc;
+        loc.filename = filename;
+        loc.line = lineIdx;
+        loc.column = offset - lineStarts[lineIdx];
+        loc.offset = offset;
+        return loc;
+    }
 
     bool atEnd() { return i >= tokens.length; }
 
@@ -170,7 +195,7 @@ private struct Parser
 
     noreturn fail(string msg)
     {
-        throw new KdlParseException(peek().location, msg);
+        throw new KdlParseException(locAt(peek().start), msg);
     }
 
     bool isNodeSpace(Token t)
@@ -250,6 +275,9 @@ private struct Parser
 
     KdlNode[] parseNodes()
     {
+        // NOTE: no chunk reservation here — this also runs for every
+        // children block, where a large fixed reserve would waste far more
+        // memory than geometric growth ever loses to copying.
         KdlNode[] result;
         while (true)
         {
@@ -288,7 +316,7 @@ private struct Parser
         if (name.kind != TokenKind.identifier && name.kind != TokenKind.string)
             fail("expected node name");
         n.name = name.text;
-        n.position = name.location;
+        n.position = locAt(name.start);
         advance();
 
         // Entries: props and args, separated by node-space or slashdash.
@@ -432,7 +460,7 @@ private struct Parser
                     KdlProperty prop;
                     prop.key = key;
                     prop.value = v;
-                    prop.position = t.location;
+                    prop.position = locAt(t.start);
                     node.properties ~= prop;
                 }
                 return;

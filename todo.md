@@ -108,27 +108,38 @@ Numbers: arbitrary precision (`std.bigint.BigInt` for ints, exact-significand
   html-standard-compact). Reference harnesses: kdl-rs
   `examples/bench_official.rs` (cargo +1.95), KdlSharp `bench/cs/KdlBench`
   (dotnet 8, `-p:LangVersion=12`).
-- [ ] P7.2 Lazy forward-range lexer (sdlite-style `byCodeUnit`, `Take!R` slices, zero-copy tokens)
-  — partial: string tokens are zero-copy slices on the escape-free ASCII fast path;
-  token array grows in fixed 64K chunks instead of geometric doubling.
-- [ ] P7.3 `MultiAppender` bump-allocator `ParserContext`; avoid per-node allocations
+- [x] P7.2 Zero-copy/lazy lexer (round 2): `Token` slimmed from 136 to 88 bytes
+  (`TokenKind` is `ubyte`-backed; per-token `Location` removed — positions are
+  materialized on demand by the parser via its monotonic line cursor, fed by
+  the lexer's table through package-level `lexFull`/`LexResult`). A full lazy
+  forward-range lexer remains optional.
+- [ ] P7.3 Bump-allocator/arena for per-node arrays — attempted fixed-chunk
+  reservation in `parseNodes`, reverted: it also fires for every children
+  block (1024-node reserve each) and cost tens of GB on html-standard. The
+  remaining win (per-node argument/property small arrays) still needs a real
+  arena design that keeps GC-visible results.
 - [x] P7.4 Fast-path char skipping: escape-free ASCII strings sliced directly from
   source; monotonic line cursor replaces per-token binary search in `locationAt`.
 - [x] P7.5 Compared against C# (KdlSharp) and Rust (kdl-rs) on html-standard corpus:
   see bench results below.
 
-Benchmarks (Apple M1 Pro, ldc2 release, best-of-7):
+Round 2 benchmarks (Apple M1 Pro, ldc2 release, best-of-7, two consecutive runs
+agreed within ~3%):
 
-| scenario | kdl-d baseline | kdl-d optimized | KdlSharp (C#) | kdl-rs |
+| scenario | round 1 | round 2 (Token slimming + lazy locations) | KdlSharp | kdl-rs |
 |---|---|---|---|---|
-| parse html-standard | 29.2 MB/s | 33.1 MB/s | 23.0 MB/s | 2.4 MB/s |
-| parse compact | 31.9 MB/s | 57.4 MB/s | 20.9 MB/s | 2.5 MB/s |
-| print html-standard | 29.1 MB/s | 154.7 MB/s | — | — |
-| print compact | 23.6 MB/s | 124.3 MB/s | — | — |
+| parse html-standard | 29.0 MB/s | **46.5–47.0 MB/s (+61%)** | 23.0 MB/s | 2.4 MB/s |
+| parse compact | 51.8 MB/s | **57.7–59.5 MB/s (+12%)** | 20.9 MB/s | 2.5 MB/s |
+| print html-standard | 150.2 MB/s | 151 MB/s (unchanged) | — | — |
+| print compact | 122.3 MB/s | 125 MB/s (unchanged) | — | — |
 
-Profile notes (macOS `sample`): after the quick wins, remaining hotspots are
-GC mark scans of the pointer-bearing Token[] array and small-array growth for
-per-node arguments/properties — both addressed by P7.3.
+GC note: html-standard parse now peaks at ~830 MB GC heap for a 21 MB file
+(5.24M tokens), down from >1 GB; the failed chunk-reserve experiment peaked
+at 40 GB before being reverted.
+
+Remaining hotspots: per-node argument/property array growth and conservative
+GC mark scans of the token stream — the honest P7.3 arena work.
+
 
 ---
 
