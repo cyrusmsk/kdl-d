@@ -45,9 +45,9 @@
 			"targetType": "executable",
 			"targetName": "kdl-bench",
 			"sourcePaths": [
-				"bench"
+				"bench/d"
 			],
-			"mainSourceFile": "bench/benchmark.d"
+			"mainSourceFile": "bench/d/benchmark.d"
 		}
 	]
 }

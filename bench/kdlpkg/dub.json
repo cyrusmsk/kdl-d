@@ -1,0 +1,14 @@
+{
+	"name": "kdl-pkg-bench",
+	"description": "Benchmark for the DUB kdl package (dlang-supplemental/kdl-d)",
+	"license": "MIT",
+	"targetType": "executable",
+	"targetName": "kdl-pkg-bench",
+	"sourcePaths": [
+		"source"
+	],
+	"mainSourceFile": "source/main.d",
+	"dependencies": {
+		"kdl": "~>0.2.1"
+	}
+}

@@ -35,6 +35,8 @@ other_implementations/
 
 # Bench build artifacts
 kdl-bench
+bench/kdlpkg/kdl-pkg-bench
+bench/kdlpkg/dub.selections.json
 bench/cs/KdlBench/bin/
 bench/cs/KdlBench/obj/
 bench/rs/target/
